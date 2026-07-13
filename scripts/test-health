@@ -1,0 +1,102 @@
+#!/bin/bash
+# Test LLM provider health and model availability
+# Usage: ./scripts/test-health [provider] [api-key] [model] [base-url]
+#
+# Examples:
+#   ./scripts/test-health openai "" llama2                    # Test local Ollama
+#   ./scripts/test-health openrouter $OPENROUTER_API_KEY gpt-4  # Test OpenRouter
+
+set -e
+
+PROVIDER="${1:-openai}"
+API_KEY="${2:-${ADA_LLM_API_KEY:-}"
+MODEL="${3:-gpt-4}"
+BASE_URL="${4:-http://localhost:11434/v1}"
+
+# If API_KEY is empty string, also check env
+if [ -z "$API_KEY" ] || [ "$API_KEY" = '""' ]; then
+    API_KEY="${ADA_LLM_API_KEY:-}"
+fi
+
+# Auto-detect provider URL if using "openrouter"
+if [ "$PROVIDER" = "openrouter" ]; then
+    BASE_URL="https://openrouter.ai/api/v1"
+fi
+
+cd "$(dirname "$0")/.."
+
+echo "=========================================="
+echo "LLM Provider Health Check"
+echo "=========================================="
+echo "Provider: $PROVIDER"
+echo "Base URL: $BASE_URL"
+echo "Model: $MODEL"
+echo "API Key: $([ -n "$API_KEY" ] && echo "[configured]" || echo "[not configured]")"
+echo ""
+
+# Build test program
+cat > /tmp/health_check_main.go << 'TESTEOF'
+package main
+
+import (
+    "context"
+    "fmt"
+    "os"
+    "time"
+
+    llmclient "ada-llm-client"
+)
+
+func main() {
+    provider := os.Getenv("PROVIDER")
+    apiKey := os.Getenv("API_KEY")
+    baseURL := os.Getenv("BASE_URL")
+    model := os.Getenv("MODEL")
+
+    client := llmclient.NewOpenAIClient(baseURL, apiKey)
+    hc := client // OpenAIClient implements HealthCheckClient
+
+    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+    defer cancel()
+
+    // Test connection
+    fmt.Println("Testing connection...")
+    connResult := hc.TestConnection(ctx, provider, apiKey, baseURL)
+    printResult("Connection", connResult)
+
+    // Test model
+    fmt.Println("\nTesting model...")
+    modelResult := hc.TestModel(ctx, provider, apiKey, baseURL, model)
+    printResult("Model", modelResult)
+}
+
+func printResult(name string, result llmclient.HealthCheckResult) {
+    fmt.Printf("\n%s Result:\n", name)
+    fmt.Printf("  Status: %s\n", statusEmoji(result.Success))
+    fmt.Printf("  Connection OK: %v\n", result.ConnectionOK)
+    fmt.Printf("  Model Exists: %v\n", result.ModelExists)
+    fmt.Printf("  Has API Key: %v\n", result.HasAPIKey)
+    if result.ModelInfo != "" {
+        fmt.Printf("  Model Info: %s\n", result.ModelInfo)
+    }
+    fmt.Printf("  Latency: %dms\n", result.LatencyMs)
+    if result.Error != "" {
+        fmt.Printf("  Error: %s\n", result.Error)
+        fmt.Printf("  Error Type: %s\n", result.ErrorType)
+    }
+}
+
+func statusEmoji(success bool) string {
+    if success {
+        return "✅ OK"
+    }
+    return "❌ FAILED"
+}
+TESTEOF
+
+# Export env vars and run
+export PROVIDER API_KEY BASE_URL MODEL
+go run /tmp/health_check_main.go
+
+# Cleanup
+rm -f /tmp/health_check_main.go

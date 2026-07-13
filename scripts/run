@@ -1,0 +1,114 @@
+#!/bin/bash
+# ada-llm-client - Development helper script
+# Usage: ./scripts/run [command]
+#
+# Commands:
+#   build      - Build the module
+#   build-bin  - Build standalone binary
+#   test       - Run all tests
+#   test-v     - Run tests with verbose output
+#   test-race  - Run tests with race detector
+#   test-all   - Run all tests including health check tests
+#   fmt        - Format code
+#   lint       - Run golangci-lint (if available)
+#   all        - Run build, format, and test
+#   help       - Show this help
+
+set -e
+
+cd "$(dirname "$0")/.."
+
+case "${1:-all}" in
+    build)
+        echo "🔨 Building ada-llm-client..."
+        go build ./...
+        echo "✅ Build successful"
+        ;;
+
+    build-bin)
+        echo "🔨 Building binary..."
+        mkdir -p bin
+        go build -o bin/ada-llm-server ./cmd/main.go
+        echo "✅ Binary built at ./bin/ada-llm-server"
+        ;;
+
+    test)
+        echo "🧪 Running tests..."
+        go test ./...
+        echo "✅ Tests passed"
+        ;;
+
+    test-v)
+        echo "🧪 Running tests (verbose)..."
+        go test -v ./...
+        echo "✅ Tests passed"
+        ;;
+
+    test-race)
+        echo "🧪 Running tests with race detector..."
+        go test -race -v ./...
+        echo "✅ Tests passed"
+        ;;
+
+    test-all)
+        echo "🧪 Running all tests (including health check)..."
+        go test -v -race -cover ./...
+        echo "✅ All tests passed"
+        ;;
+
+    fmt)
+        echo "🎨 Formatting code..."
+        gofmt -s -w .
+        goimports -w .
+        echo "✅ Code formatted"
+        ;;
+
+    lint)
+        if command -v golangci-lint &> /dev/null; then
+            echo "🔍 Running linter..."
+            golangci-lint run
+            echo "✅ Linting passed"
+        else
+            echo "⚠️  golangci-lint not installed, skipping"
+        fi
+        ;;
+
+    all)
+        echo "🚀 Running full development cycle..."
+        $0 build
+        $0 fmt
+        $0 test-all
+        ;;
+
+    help|--help|-h)
+        echo "ada-llm-client - Development helper script"
+        echo ""
+        echo "Usage: $0 [command]"
+        echo ""
+        echo "Commands:"
+        echo "  build      Build the module"
+        echo "  build-bin  Build standalone binary"
+        echo "  test       Run all tests"
+        echo "  test-v     Run tests with verbose output"
+        echo "  test-race  Run tests with race detector"
+        echo "  test-all   Run all tests with coverage"
+        echo "  fmt        Format code with gofmt and goimports"
+        echo "  lint       Run golangci-lint (if available)"
+        echo "  all        Run build, format, and test (default)"
+        echo "  help       Show this help message"
+        echo ""
+        echo "Examples:"
+        echo "  $0 build        # Build the module"
+        echo "  $0 build-bin    # Build standalone binary"
+        echo "  $0 test         # Run tests"
+        echo "  $0 test-race    # Run tests with race detection"
+        echo "  $0 test-all     # Run all tests with coverage"
+        echo "  $0              # Run full cycle (build + fmt + test-all)"
+        ;;
+
+    *)
+        echo "Unknown command: $1"
+        echo "Run '$0 help' for usage information"
+        exit 1
+        ;;
+esac

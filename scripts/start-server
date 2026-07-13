@@ -1,0 +1,78 @@
+#!/bin/bash
+# Start ada-llm-client standalone server
+# Usage: ./scripts/start-server [port] [url] [api-key]
+#
+# Examples:
+#   ./scripts/start-server                          # Auto port, Ollama
+#   ./scripts/start-server 9090                     # Custom port
+#   ./scripts/start-server "" https://openrouter.ai/api/v1 my-key  # OpenRouter
+#
+# Test with curl:
+#   curl -X POST http://localhost:8080/generate \
+#     -H "Content-Type: application/json" \
+#     -d '{"system_prompt": "You are a helper.", "user_prompt": "Hello", "model": "gpt-4"}'
+
+set -e
+
+# Configuration - auto-assign port if not provided
+PORT="${1:-}"
+if [ -z "$PORT" ]; then
+    # Find random available port
+    PORT=$(shuf -i 9000-9999 -n 1)
+    while lsof -i :$PORT &> /dev/null; do
+        PORT=$(shuf -i 9000-9999 -n 1)
+    done
+fi
+LLM_URL="${2:-http://localhost:11434/v1}"
+API_KEY="${3:-}"
+# Also check environment variable
+if [ -z "$API_KEY" ]; then
+    API_KEY="${ADA_LLM_API_KEY:-}"
+fi
+
+cd "$(dirname "$0")/.."
+
+echo "=========================================="
+echo "ada-llm-client Standalone Server"
+echo "=========================================="
+echo "Port:      $PORT"
+echo "Provider:  $LLM_URL"
+if [ -n "$API_KEY" ]; then
+    echo "API Key:   [configured]"
+else
+    echo "API Key:   [not required]"
+fi
+echo "=========================================="
+echo ""
+echo "Endpoints:"
+echo "  http://localhost:$PORT/          - This help"
+echo "  http://localhost:$PORT/health    - Health check"
+echo "  http://localhost:$PORT/generate  - Generate text"
+echo ""
+echo "Example curl:"
+echo "  curl -X POST http://localhost:$PORT/generate \\"
+echo "    -H 'Content-Type: application/json' \\"
+echo "    -d '{\"system_prompt\": \"You are a helper.\", \"user_prompt\": \"Hello\", \"model\": \"gpt-4\"}'"
+echo ""
+echo "Press Ctrl+C to stop"
+echo "=========================================="
+
+# Kill any process using the port
+if lsof -i :$PORT &> /dev/null; then
+    echo "Killing process using port $PORT..."
+    lsof -ti :$PORT | xargs kill -9 2>/dev/null || true
+    sleep 1
+fi
+
+# Build if needed
+if [ ! -f /tmp/ada-llm-server ] || [ "cmd/main.go" -nt "/tmp/ada-llm-server" ]; then
+    echo "Building server..."
+    go build -o /tmp/ada-llm-server ./cmd/main.go
+fi
+
+# Start server
+if [ -n "$API_KEY" ]; then
+    exec /tmp/ada-llm-server --port="$PORT" --url="$LLM_URL" --key="$API_KEY"
+else
+    exec /tmp/ada-llm-server --port="$PORT" --url="$LLM_URL"
+fi

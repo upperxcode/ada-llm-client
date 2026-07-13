@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# ada-llm-client Interactive Dashboard
+# Usage: ./scripts/menu
+
+set -e
+
+# Colors
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'
+NC='\033[0m' # No Color
+
+# Get script directory
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+
+cd "$PROJECT_DIR"
+
+function show_menu() {
+    echo ""
+    echo -e "${PURPLE}┌─────────────────────────────────────────────┐"
+    echo -e "${PURPLE}│         🤖 ADA-LLM-CLIENT DASHBOARD         │"
+    echo -e "${PURPLE}└─────────────────────────────────────────────┘${NC}"
+    echo ""
+    echo -e "${BLUE} 1${NC} 🌐 Build Standalone Server"
+    echo -e "${BLUE} 2${NC} 🧪 Run All Tests"
+    echo -e "${BLUE} 3${NC} 🔍 Run Tests with Race Detector"
+    echo -e "${BLUE} 4${NC} 🎨 Format Code"
+    echo -e "${BLUE} 5${NC} 🚀 Start Server (Ollama)"
+    echo -e "${BLUE} 6${NC} 🔑 Start Server (OpenRouter)"
+    echo -e "${BLUE} 7${NC} 🏥 Test Connection Health"
+    echo -e "${BLUE} 8${NC} 💬 Test with Custom Question"
+    echo -e "${BLUE} 9${NC} 📋 Interactive curl Test"
+    echo -e "${BLUE} 10${NC} 🧹 Clean Build Artifacts"
+    echo -e "${BLUE} 11${NC} 📚 Show Help"
+    echo -e "${RED} 0${NC} ❌ Exit"
+    echo ""
+}
+
+function build_server() {
+    echo -e "${BLUE}[BUILD] Building standalone server...${NC}"
+    mkdir -p bin
+    go build -o bin/ada-llm-server ./cmd/main.go
+    echo -e "${GREEN}✅ Build successful: ./bin/ada-llm-server${NC}"
+}
+
+function run_tests() {
+    echo -e "${BLUE}[TEST] Running tests...${NC}"
+    go test -v ./...
+    echo -e "${GREEN}✅ All tests passed${NC}"
+}
+
+function run_tests_race() {
+    echo -e "${BLUE}[TEST] Running tests with race detector...${NC}"
+    go test -v -race ./...
+    echo -e "${GREEN}✅ All tests passed${NC}"
+}
+
+function format_code() {
+    echo -e "${BLUE}[FORMAT] Formatting code...${NC}"
+    gofmt -s -w .
+    if command -v goimports &> /dev/null; then
+        goimports -w .
+    fi
+    echo -e "${GREEN}✅ Code formatted${NC}"
+}
+
+function start_server_ollama() {
+    echo -e "${BLUE}[START] Starting server with Ollama...${NC}"
+    echo -e "${YELLOW}Default: http://localhost:11434/v1 on auto port${NC}"
+    read -p "Press Enter to start or Ctrl+C to cancel..."
+    ./scripts/start-server
+}
+
+function start_server_openrouter() {
+    echo -e "${BLUE}[START] Starting server with OpenRouter...${NC}"
+    read -p "Enter your OpenRouter API key (or press Enter to use ADA_LLM_API_KEY env): " API_KEY
+    if [ -z "$API_KEY" ]; then
+        API_KEY="${ADA_LLM_API_KEY:-}"
+    fi
+    if [ -z "$API_KEY" ]; then
+        echo -e "${RED}No API key provided!${NC}"
+        return 1
+    fi
+    echo -e "${YELLOW}Starting server on auto port with OpenRouter...${NC}"
+    echo -e "${YELLOW}Press Ctrl+C to stop${NC}"
+    ./scripts/start-server "" https://openrouter.ai/api/v1 "$API_KEY"
+}
+
+function test_health() {
+    echo -e "${BLUE}[HEALTH] Testing connection health...${NC}"
+    echo -e "${YELLOW}Options:${NC}"
+    echo "  1. Test Ollama connection"
+    echo "  2. Test OpenRouter connection"
+    echo "  3. Custom configuration"
+    read -p "Choose (1-3): " choice
+    
+    case $choice in
+        1)
+            ./scripts/test-health openai "" gpt-4 http://localhost:11434/v1
+            ;;
+        2)
+            read -p "Enter OpenRouter API key: " API_KEY
+            [ -n "$API_KEY" ] && ADA_LLM_API_KEY="$API_KEY" ./scripts/test-health openrouter "$API_KEY" gpt-4
+            ;;
+        3)
+            read -p "Provider (openai/anthropic/gemini): " PROVIDER
+            read -p "Base URL: " URL
+            read -p "API Key (optional): " KEY
+            read -p "Model: " MODEL
+            [ -n "$KEY" ] && ADA_LLM_API_KEY="$KEY" ./scripts/test-health "$PROVIDER" "$KEY" "$MODEL" "$URL"
+            ;;
+        *)
+            echo -e "${RED}Invalid choice${NC}"
+            ;;
+    esac
+}
+
+function test_curl() {
+    echo -e "${BLUE}[CURL] Testing with custom question...${NC}"
+    read -p "Enter your question: " QUESTION
+    if [ -z "$QUESTION" ]; then
+        echo -e "${YELLOW}No question provided, using default...${NC}"
+        QUESTION="Hello, what is 2+2?"
+    fi
+    ./scripts/test-curl "$QUESTION"
+}
+
+function interactive_curl() {
+    echo -e "${BLUE}[CURL] Interactive curl test${NC}"
+    echo -e "${YELLOW}Options:${NC}"
+    echo "  - Port (default: auto-assign)"
+    read -p "Enter port (leave empty for auto): " PORT
+    
+    echo "  - LLM URL (default: http://localhost:11434/v1)"
+    read -p "Enter LLM URL: " LLM_URL
+    LLM_URL="${LLM_URL:-http://localhost:11434/v1}"
+    
+    echo "  - Model (default: gpt-4)"
+    read -p "Enter model: " MODEL
+    MODEL="${MODEL:-gpt-4}"
+    
+    echo "  - Temperature (default: 0.7)"
+    read -p "Enter temperature: " TEMP
+    TEMP="${TEMP:-0.7}"
+    
+    echo "  - Question"
+    read -p "Enter question: " QUESTION
+    
+    if [ -z "$QUESTION" ]; then
+        echo -e "${YELLOW}No question provided, using default...${NC}"
+        QUESTION="Hello, what is 2+2?"
+    fi
+    
+    echo -e "${BLUE}[TEST] Starting server and testing...${NC}"
+    if [ -n "$PORT" ]; then
+        ./scripts/test-curl -p "$PORT" -u "$LLM_URL" -m "$MODEL" -t "$TEMP" "$QUESTION"
+    else
+        ./scripts/test-curl -u "$LLM_URL" -m "$MODEL" -t "$TEMP" "$QUESTION"
+    fi
+}
+
+function clean_artifacts() {
+    echo -e "${YELLOW}[CLEAN] Cleaning build artifacts...${NC}"
+    rm -rf bin/ ada-llm-server /tmp/ada-llm-server
+    go clean -cache
+    echo -e "${GREEN}✅ Cleanup complete${NC}"
+}
+
+function show_help() {
+    echo -e "${BLUE}[HELP] ada-llm-client Usage Guide${NC}"
+    echo ""
+    echo "Quick Commands:"
+    echo "  ./scripts/run build        # Build module"
+    echo "  ./scripts/run build-bin    # Build standalone binary"
+    echo "  ./scripts/run test         # Run tests"
+    echo "  ./scripts/run test-race    # Run tests with race detection"
+    echo ""
+    echo "Health Check:"
+    echo "  ./scripts/test-health openai \"\" gpt-4 http://localhost:11434/v1"
+    echo "  ADA_LLM_API_KEY=your-key ./scripts/test-health openrouter your-key gpt-4"
+    echo ""
+    echo "Standalone Server:"
+    echo "  ./scripts/start-server                          # Auto port, Ollama"
+    echo "  ./scripts/start-server \"\" https://openrouter.ai/api/v1 your-key"
+    echo ""
+    echo "Test via curl:"
+    echo "  ./scripts/test-curl 'qual as 5 capitais mais importantes do Brasil?'"
+    echo ""
+    echo "Endpoints:"
+    echo "  GET  /         - Help page"
+    echo "  GET  /health   - Health check"
+    echo "  POST /generate - Generate text"
+    echo ""
+    echo "Default model: gpt-4 (for OpenRouter)"
+    echo "Default provider: http://localhost:11434/v1 (Ollama)"
+    echo ""
+}
+
+# Main loop
+while true; do
+    show_menu
+    read -p $'\n👉 Enter option (0-11): ' opt
+    
+    case "$opt" in
+        1)
+            build_server
+            ;;
+        2)
+            run_tests
+            ;;
+        3)
+            run_tests_race
+            ;;
+        4)
+            format_code
+            ;;
+        5)
+            start_server_ollama
+            ;;
+        6)
+            start_server_openrouter
+            ;;
+        7)
+            test_health
+            ;;
+        8)
+            test_curl
+            ;;
+        9)
+            interactive_curl
+            ;;
+        10)
+            clean_artifacts
+            ;;
+        11)
+            show_help
+            ;;
+        0)
+            echo -e "${GREEN}Goodbye! 👋${NC}"
+            exit 0
+            ;;
+        *)
+            echo -e "${RED}Invalid option! Please choose 0-11${NC}"
+            ;;
+    esac
+done
